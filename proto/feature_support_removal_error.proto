@@ -1,0 +1,47 @@
+// Minimal reproduction: buf's bundled well-known types are behind upstream protobuf.
+//
+// `google.protobuf.FieldOptions.FeatureSupport` gained a `removal_error` field
+// (field number 5) in newer protobuf releases. buf bundles its own copy of the
+// well-known type `google/protobuf/descriptor.proto`, and that copy is older:
+// its `FeatureSupport` message does not contain `removal_error`.
+//
+// As a result, when a custom feature definition sets `removal_error` inside a
+// `feature_support { ... }` option, buf cannot resolve the field name:
+//
+//   cannot resolve message field name for `google.protobuf.FieldOptions.FeatureSupport`
+//
+// `protoc` (which ships an up-to-date descriptor.proto) accepts this file.
+// `buf build` rejects it.
+
+edition = "2024";
+
+package repro;
+
+import "google/protobuf/descriptor.proto";
+
+extend google.protobuf.FeatureSet {
+  CustomFeature custom = 9995;
+}
+
+enum CustomFeatureValue {
+  CUSTOM_FEATURE_UNKNOWN = 0;
+  VALUE1 = 1;
+  VALUE2 = 2;
+}
+
+message CustomFeature {
+  CustomFeatureValue removed_feature = 1 [
+    retention = RETENTION_RUNTIME,
+    targets = TARGET_TYPE_FIELD,
+    feature_support = {
+      edition_introduced: EDITION_2023
+      edition_removed: EDITION_2024
+      // ---- The trigger ----
+      // buf's bundled google.protobuf.FieldOptions.FeatureSupport has no
+      // `removal_error` field, so it fails to resolve this name.
+      removal_error: "Custom feature removal error"
+    },
+    edition_defaults = { edition: EDITION_LEGACY, value: "VALUE1" },
+    edition_defaults = { edition: EDITION_2024, value: "VALUE2" }
+  ];
+}
